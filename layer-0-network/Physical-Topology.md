@@ -60,28 +60,29 @@ However, when you change /24 by one number, this mental idea starts to change be
 
 Switch: TP-Link Omada SG2210P
 
-Checked against the switch's 802.1Q *VLAN Config* and *Port Config* pages on 2026-11-05.
+Checked against the switch's 802.1Q *VLAN Config* and *Port Config* pages on 2026-11-05. VLAN1 entries in this table updated 2026-12-26.
 
 | Port | VLANs | PVID | Ingress check | Frames | Device | Notes |
 | ---- | ----- | ---- | ------------- | ------ | ------ | ----- |
 | 1 | Tagged 10–50 | 10 | on | Tagged only | OPNsense firewall | Trunk uplink, not in VLAN1 |
-| 2 | 20 (+ VLAN1) | 20 | on | Admit all | Main PC | Workstation |
-| 3 | 20 (+ VLAN1) | 20 | on | Admit all | Docking station | Intermittent laptop |
-| 4 | 30 (+ VLAN1) | 30 | on | Admit all | **Unmanaged switch** → Vintage Story server + MuttMetrics server | Both boxes share one L2 segment (see below) |
-| 5 | 40 (+ VLAN1) | 40 | on | Admit all | — | Prepared access port for the CyberLab |
-| 6 | 50 (+ VLAN1) | 50 | on | Admit all | — | Prepared access port for Guest |
+| 2 | 20 | 20 | on | Admit all | Main PC | Workstation |
+| 3 | 20 | 20 | on | Admit all | Docking station | Intermittent laptop |
+| 4 | 30 | 30 | on | Admit all | **Unmanaged switch** → Vintage Story server + MuttMetrics server | Both boxes share one L2 segment (see below) |
+| 5 | 40 | 40 | on | Admit all | — | Prepared access port for the CyberLab |
+| 6 | 50 | 50 | on | Admit all | — | Prepared access port for Guest |
 | 7 | Tagged 10–50 | 10 | on | Tagged only | Proxmox host | Trunk, not in VLAN1 ([Proxmox](../layer-1-compute/Proxmox.md)) |
-| 8 | 10 (+ VLAN1) | 10 | **off** | Admit all | — | Management access port: turn ingress checking on |
+| 8 | 10 | 10 | **off** | Admit all | — | Management access port: turn ingress checking on |
 | SFP 9–10 | VLAN1 | 1 | on | Admit all | Unused | |
 
-### VLAN1 is not as harmless as it looks (open, 2026-11-05)
+### VLAN1 was not as harmless as it looked (found 2026-11-05, fixed since)
 
-VLAN1 ("System-VLAN") still has ports 2–6 and 8–10 as members. No trunk carries it, so it never reaches OPNsense, which is why it looked harmless ([Proxmox](../layer-1-compute/Proxmox.md) §VLAN1). The catch is that the access ports **Admit All** frames, and ingress checking only drops VLANs a port *isn't* a member of. So a device on port 4 can send frames **tagged VLAN 1** and they're accepted. The switch then delivers them, untagged, out of every other VLAN1 port, including the main PC on port 2. That's a path from SERVICES to TRUSTED that **never touches the firewall**.
+VLAN1 ("System-VLAN") used to have the access ports as members. No trunk carries it, so it never reaches OPNsense, which is why it looked harmless ([Proxmox](../layer-1-compute/Proxmox.md) §VLAN1). The catch: the access ports **Admit All** frames, and ingress checking only drops VLANs a port *isn't* a member of. So a device on port 4 could send frames **tagged VLAN 1**, and the switch would deliver them, untagged, out of every other VLAN1 port, including the main PC on port 2. That was a path from SERVICES to TRUSTED that **never touched the firewall**.
 
-Fix, one port at a time, port 4 first:
-1. Remove the access ports (2–6, 8, and the unused SFPs) from VLAN1's membership, as was already done for ports 1 and 7. Their PVIDs aren't 1, and switch management lives on VLAN 10, so nothing should drop. Keep port 8 as the recovery path while doing it.
-2. Turn ingress checking on for port 8.
-3. Test before and after: from a box on port 4, create a VLAN-1 subinterface (`ip link add link <nic> name <nic>.1 type vlan id 1`), give it an address in the TRUSTED range, and try to reach the main PC. Before the fix it should answer; after, it shouldn't.
+**Fix:** the access ports were taken out of VLAN1's membership, as ports 1 and 7 already were. Their PVIDs aren't 1, and switch management lives on VLAN 10, so nothing depends on it.
+
+**How to check it:** from a box on port 4, create a VLAN-1 subinterface (`ip link add link <nic> name <nic>.1 type vlan id 1`), give it an address in the TRUSTED range, and try to reach the main PC. It shouldn't answer.
+
+**Lesson:** a VLAN that never reaches the firewall still connects every port that is a member of it.
 
 Untagged frames on an access port always land in the PVID's VLAN. To know where a device ends up, read the *Port Config* page; the membership list doesn't tell you.
 
